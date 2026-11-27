@@ -5,6 +5,7 @@ import os
 import joblib
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 
 import train
@@ -251,6 +252,33 @@ st.markdown(
         font-weight: 700;
         letter-spacing: 0.13em;
     }
+    .sidebar-data-card {
+        display: grid;
+        gap: 0.38rem;
+        margin-top: 1.35rem;
+        padding: 0.9rem;
+        border: 1px solid rgba(84, 223, 194, 0.16);
+        border-radius: 12px;
+        background:
+            radial-gradient(ellipse at 100% 0%, rgba(39, 130, 124, 0.13), transparent 58%),
+            rgba(16, 29, 44, 0.78);
+    }
+    .sidebar-data-card__title {
+        color: #77dfca;
+        font-size: 0.64rem;
+        font-weight: 750;
+        letter-spacing: 0.13em;
+    }
+    .sidebar-data-card__value {
+        color: #e3edf5;
+        font-size: 0.82rem;
+        font-weight: 650;
+    }
+    .sidebar-data-card__note {
+        color: #8297ab;
+        font-size: 0.69rem;
+        line-height: 1.45;
+    }
     [data-testid="stSidebar"] [data-testid="stRadio"] > label,
     [data-testid="stSidebar"] h2 {
         color: #dce7f1;
@@ -269,6 +297,35 @@ st.markdown(
     }
     [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {
         color: #a7b8c9;
+        font-size: 0.82rem;
+    }
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label {
+        padding: 0.48rem 0.55rem;
+        border: 1px solid transparent;
+        border-radius: 9px;
+        transition: background 140ms ease, border-color 140ms ease;
+    }
+    [data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] label:hover {
+        border-color: rgba(84, 223, 194, 0.17);
+        background: rgba(84, 223, 194, 0.055);
+    }
+    [data-testid="stSidebar"] [data-testid="stSlider"] {
+        padding: 0.4rem 0.55rem 0.2rem;
+        border: 1px solid rgba(148, 173, 197, 0.11);
+        border-radius: 10px;
+        background: rgba(13, 25, 39, 0.42);
+    }
+    [data-testid="stSidebar"] [data-testid="stDateInput"],
+    [data-testid="stSidebar"] [data-testid="stTextInput"] {
+        margin-bottom: 0.3rem;
+    }
+    [data-testid="stSidebar"] hr {
+        margin: 0.9rem 0;
+        border-color: rgba(148, 173, 197, 0.14);
+    }
+    [data-testid="stSidebar"] div.stButton > button {
+        min-height: 2.55rem;
+        border-radius: 9px;
         font-size: 0.82rem;
     }
     div.stButton > button {
@@ -314,6 +371,55 @@ st.markdown(
         border: 1px solid rgba(148, 173, 197, 0.17);
         border-radius: 12px;
         background: rgba(17, 31, 47, 0.82);
+    }
+    [data-testid="stTabs"] button[role="tab"] {
+        min-height: 2.8rem;
+        margin-right: 0.35rem;
+        padding: 0.55rem 1rem;
+        border: 1px solid transparent;
+        border-radius: 10px 10px 4px 4px;
+        color: #9eafc2;
+        font-weight: 650;
+    }
+    [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+        border-color: rgba(84, 223, 194, 0.2);
+        background: linear-gradient(180deg, rgba(33, 76, 80, 0.5), rgba(20, 35, 54, 0.88));
+        color: #77e2cd;
+    }
+    [data-testid="stTabs"] [data-baseweb="tab-border"] {
+        background: rgba(148, 173, 197, 0.15);
+    }
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+        background: #54dfc2;
+    }
+    [data-testid="stTabs"] [data-baseweb="tab-panel"] {
+        padding-top: 1.15rem;
+    }
+    .workspace-heading {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 1rem;
+        margin: 0.2rem 0 1.1rem;
+    }
+    .workspace-heading h3 {
+        margin: 0.25rem 0 0;
+        color: #edf4fb;
+        font-size: 1.35rem !important;
+    }
+    .workspace-heading p {
+        margin: 0;
+        color: #91a5ba;
+        font-size: 0.84rem;
+    }
+    .signal-note {
+        margin-top: 0.55rem;
+        padding: 0.65rem 0.8rem;
+        border-left: 2px solid rgba(84, 223, 194, 0.55);
+        border-radius: 0 8px 8px 0;
+        background: rgba(21, 39, 55, 0.55);
+        color: #9fb0c1;
+        font-size: 0.78rem;
     }
     @media (max-width: 1180px) {
         .studio-hero__aside { display: none; }
@@ -363,6 +469,201 @@ def save_latest_close(raw, path):
     return latest
 
 
+def render_nifty_stock_detail(selected, start, widget_prefix):
+    ticker = str(selected["Ticker"])
+    actual_close = float(selected["Latest close (₹)"])
+    next_close = float(selected["Next close estimate (₹)"])
+    estimate_change = float(selected["Estimated change (%)"])
+    date_columns = st.columns(4)
+    date_columns[0].metric(
+        f"Actual close · {pd.Timestamp(selected['Price date']).strftime('%d %b')}",
+        f"₹{actual_close:,.2f}",
+    )
+    date_columns[1].metric(
+        "Daily move", f"{float(selected['Daily change (%)']):+.2f}%"
+    )
+    date_columns[2].metric(
+        f"Next close · {pd.Timestamp(selected['Prediction date']).strftime('%d %b')}",
+        f"₹{next_close:,.2f}",
+    )
+    date_columns[3].metric(
+        "Model estimate",
+        f"{estimate_change:+.2f}%",
+        delta=f"{next_close - actual_close:+,.2f} ₹",
+    )
+
+    histories = st.session_state.get("nifty50_histories", {})
+    history_start = st.session_state.get("nifty50_history_start")
+    if history_start != str(start):
+        histories = {}
+    if ticker not in histories and st.button(
+        f"Load {ticker} price history",
+        type="primary",
+        key=f"{widget_prefix}_load_history",
+    ):
+        try:
+            with st.spinner(f"Loading daily history for {ticker}..."):
+                loaded, history_errors = cached_nifty50_histories(
+                    (ticker,), start=str(start)
+                )
+            if ticker not in loaded:
+                raise RuntimeError(
+                    history_errors.get(ticker, "No price history was returned.")
+                )
+            histories = dict(histories)
+            histories[ticker] = loaded[ticker]
+            st.session_state["nifty50_histories"] = histories
+            st.session_state["nifty50_history_start"] = str(start)
+        except Exception as err:
+            st.error(f"Could not load chart history: {err}")
+    history = histories.get(ticker)
+    if history is None:
+        st.info(
+            "Load this stock's daily history to display its candlestick chart, volume, "
+            "moving averages and momentum indicators."
+        )
+        return
+
+    history = history.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+    close = pd.to_numeric(history["Close"], errors="coerce").dropna()
+    if close.empty:
+        st.error(f"No valid closing-price history is available for {ticker}.")
+        return
+    history = history.loc[close.index]
+    close = close.tail(260)
+    visible_history = history.loc[close.index].tail(100)
+    sma20 = close.rolling(20).mean()
+    sma50 = close.rolling(50).mean()
+    daily_returns = close.diff()
+    average_gain = daily_returns.clip(lower=0).ewm(
+        alpha=1 / 14, adjust=False, min_periods=14
+    ).mean().iloc[-1]
+    average_loss = (-daily_returns.clip(upper=0)).ewm(
+        alpha=1 / 14, adjust=False, min_periods=14
+    ).mean().iloc[-1]
+    if pd.isna(average_gain) or pd.isna(average_loss):
+        rsi_value = None
+    elif average_loss == 0:
+        rsi_value = 100.0 if average_gain > 0 else 50.0
+    else:
+        relative_strength = average_gain / average_loss
+        rsi_value = 100 - 100 / (1 + relative_strength)
+
+    trend_metrics = st.columns(4)
+    trend_metrics[0].metric(
+        "RSI · 14 day", "—" if rsi_value is None else f"{rsi_value:.1f}"
+    )
+    trend_metrics[1].metric(
+        "20-day average",
+        "—" if pd.isna(sma20.iloc[-1]) else f"₹{sma20.iloc[-1]:,.2f}",
+    )
+    trend_metrics[2].metric(
+        "50-day average",
+        "—" if pd.isna(sma50.iloc[-1]) else f"₹{sma50.iloc[-1]:,.2f}",
+    )
+    trend_metrics[3].metric("52-week high", f"₹{close.tail(252).max():,.2f}")
+
+    trend_context = "mixed"
+    if pd.notna(sma20.iloc[-1]) and pd.notna(sma50.iloc[-1]):
+        if actual_close > sma20.iloc[-1] and actual_close > sma50.iloc[-1]:
+            trend_context = "above both the 20-day and 50-day averages"
+        elif actual_close < sma20.iloc[-1] and actual_close < sma50.iloc[-1]:
+            trend_context = "below both the 20-day and 50-day averages"
+    st.markdown(
+        f'<div class="signal-note"><strong>{ticker}</strong> is trading {trend_context}. '
+        "This is historical context, not a buy/sell signal.</div>",
+        unsafe_allow_html=True,
+    )
+
+    figure = make_subplots(
+        rows=2,
+        cols=1,
+        shared_xaxes=True,
+        vertical_spacing=0.035,
+        row_heights=[0.76, 0.24],
+    )
+    figure.add_trace(go.Candlestick(
+        x=visible_history.index,
+        open=visible_history["Open"],
+        high=visible_history["High"],
+        low=visible_history["Low"],
+        close=visible_history["Close"],
+        name="Daily price",
+        increasing_line_color="#42d4a7",
+        decreasing_line_color="#fb7185",
+    ), row=1, col=1)
+    figure.add_trace(go.Scatter(
+        x=sma20.loc[visible_history.index].index,
+        y=sma20.loc[visible_history.index],
+        name="20-day average",
+        mode="lines",
+        line=dict(color="#58a6ff", width=1.5),
+    ), row=1, col=1)
+    figure.add_trace(go.Scatter(
+        x=sma50.loc[visible_history.index].index,
+        y=sma50.loc[visible_history.index],
+        name="50-day average",
+        mode="lines",
+        line=dict(color="#f4b860", width=1.5),
+    ), row=1, col=1)
+    prediction_date = pd.Timestamp(selected["Prediction date"])
+    figure.add_trace(go.Scatter(
+        x=[prediction_date],
+        y=[next_close],
+        name="Model estimate",
+        mode="markers+text",
+        text=["ESTIMATE"],
+        textposition="top center",
+        marker=dict(
+            color="#42d4a7" if estimate_change >= 0 else "#fb7185",
+            size=11,
+            symbol="diamond",
+        ),
+        hovertemplate="Estimate · %{x|%d %b}<br>₹%{y:,.2f}<extra></extra>",
+    ), row=1, col=1)
+    volume_colors = [
+        "#42d4a7" if close_value >= open_value else "#fb7185"
+        for open_value, close_value in zip(
+            visible_history["Open"], visible_history["Close"]
+        )
+    ]
+    figure.add_trace(go.Bar(
+        x=visible_history.index,
+        y=visible_history["Volume"],
+        marker_color=volume_colors,
+        opacity=0.7,
+        name="Volume",
+        hovertemplate="%{x|%d %b}<br>Volume: %{y:,.0f}<extra></extra>",
+    ), row=2, col=1)
+    figure.update_layout(
+        height=650,
+        template="plotly_dark",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="Inter, Segoe UI, sans-serif", color="#aebfd0", size=12),
+        margin=dict(l=16, r=18, t=24, b=12),
+        hovermode="x unified",
+        xaxis_rangeslider_visible=False,
+        legend=dict(orientation="h", y=1.03, x=0.02),
+    )
+    figure.update_yaxes(
+        title_text="Price (₹)", gridcolor="rgba(148, 173, 197, 0.12)", row=1, col=1
+    )
+    figure.update_yaxes(
+        title_text="Volume", gridcolor="rgba(148, 173, 197, 0.08)", row=2, col=1
+    )
+    figure.update_xaxes(showgrid=False, row=1, col=1)
+    figure.update_xaxes(showgrid=False, row=2, col=1)
+    st.plotly_chart(
+        figure, width="stretch", key=f"{widget_prefix}_candlestick"
+    )
+    st.caption(
+        "Candles and volume show observed history. Moving averages and RSI are descriptive indicators; "
+        "the model estimate is shown separately."
+    )
+
+
+run_nifty_clicked = False
 with st.sidebar:
     st.markdown(
         """
@@ -390,9 +691,7 @@ with st.sidebar:
             "Lookback window (trading days)",
             30, 120, 30, 10, key="nifty_window",
         )
-        run_nifty_clicked = st.button(
-            "Analyze all 50 stocks", type="primary", use_container_width=True
-        )
+        st.caption("Controls the amount of recent market history used by the quick batch model.")
         refresh_nifty_clicked = st.button(
             "Refresh cached prices", use_container_width=True
         )
@@ -407,6 +706,16 @@ with st.sidebar:
         quick_clicked = st.button("Quick next-day prediction", use_container_width=True)
         demo_clicked = st.button("Try offline demo", use_container_width=True)
         train_clicked = st.button("Train LSTM model", type="primary", use_container_width=True)
+    st.markdown(
+        """
+        <div class="sidebar-data-card">
+          <span class="sidebar-data-card__title">MARKET DATA</span>
+          <span class="sidebar-data-card__value">Yahoo Finance · Daily close</span>
+          <span class="sidebar-data-card__note">Recent history is reused from a six-hour cache. Refresh prices when you need newer data.</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 if workspace == "NIFTY 50 screener":
     st.markdown(
@@ -419,25 +728,22 @@ if workspace == "NIFTY 50 screener":
         """,
         unsafe_allow_html=True,
     )
-    st.markdown(
-        """
-        <div class="notice-strip">
-          <strong>PRICE DATA</strong>
-          <span>Daily closes, not live quotes. Recent history is cached for 6 hours; refresh when you need newer data.</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        """
-        <div class="method-card">
-          <span class="method-card__label">METHODOLOGY</span>
-          <span>Fast Linear Regression baseline across all 50 stocks—not 50 separately trained LSTM models.
-          Estimates are statistical, not investment recommendations.</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    action_column, settings_column = st.columns([1.35, 3])
+    with action_column:
+        run_nifty_clicked = st.button(
+            "Analyze all 50 stocks",
+            type="primary",
+            use_container_width=True,
+            key="nifty_main_analyze",
+        )
+    with settings_column:
+        st.caption("Uses the history and lookback settings in the sidebar.")
+    with st.expander("Data & methodology", expanded=False):
+        st.markdown(
+            "Daily closes (not live quotes) are cached for six hours. The fast batch baseline is "
+            "Linear Regression—not 50 independently trained LSTM models. Estimates are statistical "
+            "and not investment recommendations."
+        )
 
     with st.expander("View the 50 constituents", expanded=False):
         st.dataframe(
@@ -460,6 +766,8 @@ if workspace == "NIFTY 50 screener":
                 stock_histories, download_errors = cached_nifty50_histories(
                     tickers, start=str(start), force_refresh=force_refresh
                 )
+            st.session_state["nifty50_histories"] = stock_histories
+            st.session_state["nifty50_history_start"] = str(start)
             progress.progress(0.1, text="Price history ready. Calculating estimates...")
             rows = []
             for index, (company, symbol) in enumerate(NIFTY50_STOCKS):
@@ -522,117 +830,495 @@ if workspace == "NIFTY 50 screener":
         st.info("Choose the history start and lookback window, then select **Analyze all 50 stocks**.")
     else:
         ready = results[results["Status"] == "Ready"].copy()
-        if not ready.empty:
-            up_count = int((ready["Estimated change (%)"] > 0).sum())
-            average_move = float(ready["Estimated change (%)"].mean())
-            overview = st.columns(3)
-            overview[0].metric("Stocks analyzed", f"{len(ready)} / 50")
-            overview[1].metric("Higher estimates", f"{up_count}")
-            overview[2].metric("Average estimated move", f"{average_move:+.2f}%")
-            st.caption(
-                f"Last run: {st.session_state.get('nifty50_run_at', '—')}. "
-                "Constituents can change when NSE Indices rebalances the index."
-            )
+        if ready.empty:
+            st.warning("No estimates are currently ready. Check the Status column in the screener.")
+            st.dataframe(results, width="stretch", hide_index=True)
+            st.stop()
 
-        filter_columns = st.columns([1.25, 1])
-        with filter_columns[0]:
-            stock_query = st.text_input(
-                "Find a stock",
-                placeholder="Search company or ticker",
-                key="nifty50_stock_search",
-            ).strip()
-        with filter_columns[1]:
-            direction_filter = st.selectbox(
-                "Estimate direction",
-                ["All stocks", "Positive estimates", "Negative estimates", "Unavailable"],
-                key="nifty50_direction_filter",
-            )
+        changes = ready["Estimated change (%)"].astype(float)
+        advances = int((changes > 0).sum())
+        declines = int((changes < 0).sum())
+        unchanged = len(ready) - advances - declines
+        average_move = float(changes.mean())
+        largest_move = ready.loc[changes.abs().idxmax()]
+        run_time = st.session_state.get("nifty50_run_at", "—")
 
-        display_results = results.copy()
-        if stock_query:
-            company_match = display_results["Company"].fillna("").astype(str).str.contains(
-                stock_query, case=False, regex=False
-            )
-            ticker_match = display_results["Ticker"].fillna("").astype(str).str.contains(
-                stock_query, case=False, regex=False
-            )
-            display_results = display_results[company_match | ticker_match]
-        if direction_filter == "Positive estimates":
-            display_results = display_results[
-                (display_results["Status"] == "Ready")
-                & (display_results["Estimated change (%)"] > 0)
-            ]
-        elif direction_filter == "Negative estimates":
-            display_results = display_results[
-                (display_results["Status"] == "Ready")
-                & (display_results["Estimated change (%)"] < 0)
-            ]
-        elif direction_filter == "Unavailable":
-            display_results = display_results[display_results["Status"] != "Ready"]
-
-        st.caption(
-            f"Showing {len(display_results)} of {len(results)} stocks. "
-            "Select a table heading to sort its values."
+        overview_metrics = st.columns(4)
+        overview_metrics[0].metric(
+            "Coverage", f"{len(ready)} / 50", help="Constituents with a successful estimate."
         )
-        filtered_ready = display_results[display_results["Status"] == "Ready"].copy()
-        if not filtered_ready.empty:
-            top = filtered_ready.assign(
-                _magnitude=filtered_ready["Estimated change (%)"].abs()
-            ).nlargest(10, "_magnitude").sort_values("Estimated change (%)")
-            colors = [
-                "#36c9a5" if value >= 0 else "#f17183"
-                for value in top["Estimated change (%)"]
-            ]
-            chart = go.Figure(go.Bar(
+        overview_metrics[1].metric(
+            "Higher / lower", f"{advances} / {declines}",
+            help="Counts based on next-session model estimates.",
+        )
+        overview_metrics[2].metric(
+            "Avg. estimate", f"{average_move:+.2f}%",
+            help="Mean estimated percentage move across ready stocks.",
+        )
+        overview_metrics[3].metric(
+            "Largest move",
+            f"{float(largest_move['Estimated change (%)']):+.2f}%",
+            help=f"Company: {largest_move['Company']}",
+        )
+        st.caption(
+            f"Updated {run_time} · Daily close data · Estimates are statistical, not investment advice."
+        )
+
+        overview_tab, explorer_tab, screener_tab, watchlist_tab = st.tabs(
+            ["Market overview", "Stock explorer", "Screener", "Watchlist"]
+        )
+
+        with overview_tab:
+            st.markdown(
+                """
+                <div class="workspace-heading">
+                  <div><h3>Market overview</h3>
+                  <p>Advances, declines and the biggest estimated moves in the selected universe.</p></div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            top = ready.assign(
+                _magnitude=changes.abs()
+            ).nlargest(12, "_magnitude").sort_values("Estimated change (%)")
+            movers = go.Figure(go.Bar(
                 x=top["Estimated change (%)"],
                 y=top["Company"],
                 orientation="h",
-                marker_color=colors,
-                hovertemplate="%{y}<br>Estimated move: %{x:.2f}%<extra></extra>",
-            ))
-            chart.update_layout(
-                title=dict(
-                    text="Largest estimated swings",
-                    font=dict(size=17, color="#e7f1f8"),
-                    x=0.02,
-                    xanchor="left",
+                marker=dict(
+                    color=[
+                        "#42d4a7" if value >= 0 else "#fb7185"
+                        for value in top["Estimated change (%)"]
+                    ],
+                    line=dict(width=0),
                 ),
-                height=390,
+                customdata=top[["Ticker", "Next close estimate (₹)"]].values,
+                hovertemplate=(
+                    "%{y} (%{customdata[0]})<br>Estimate: %{x:+.2f}%"
+                    "<br>Next close: ₹%{customdata[1]:,.2f}<extra></extra>"
+                ),
+            ))
+            movers.update_layout(
+                title=dict(text="Largest projected moves", font=dict(size=17, color="#e7f1f8"), x=0.03),
+                height=430,
                 template="plotly_dark",
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 xaxis_title="Estimated next-session move (%)",
                 yaxis_title="",
                 font=dict(family="Inter, Segoe UI, sans-serif", color="#aebfd0", size=12),
-                margin=dict(l=12, r=12, t=48, b=12),
+                margin=dict(l=12, r=16, t=48, b=12),
             )
-            chart.update_xaxes(
+            movers.update_xaxes(
                 gridcolor="rgba(148, 173, 197, 0.13)",
-                zerolinecolor="rgba(148, 173, 197, 0.25)",
+                zerolinecolor="rgba(148, 173, 197, 0.3)",
                 ticksuffix="%",
             )
-            chart.update_yaxes(showgrid=False, automargin=True)
-            st.plotly_chart(chart, width="stretch")
-        elif display_results.empty:
-            st.info("No stocks match these filters. Try another company, ticker, or direction.")
+            movers.update_yaxes(showgrid=False, automargin=True)
 
-        failed_count = int((display_results["Status"] != "Ready").sum())
-        if failed_count:
-            st.warning(f"{failed_count} matching constituent(s) could not be estimated. See Status in the table.")
-        st.subheader("NIFTY 50 stock list")
-        number_columns = [
-            "Latest close (₹)",
-            "Daily change (%)",
-            "Next close estimate (₹)",
-            "Estimated change (%)",
-        ]
-        display_results[number_columns] = display_results[number_columns].round(2)
-        st.dataframe(display_results, width="stretch", hide_index=True, height=610, row_height=42)
-        st.download_button(
-            "Download all 50 results (CSV)",
-            results.to_csv(index=False).encode("utf-8"),
-            "nifty50_predictions.csv",
-            "text/csv",
+            breadth = go.Figure(go.Pie(
+                labels=["Higher estimate", "Lower estimate", "Unchanged"],
+                values=[advances, declines, unchanged],
+                hole=0.76,
+                sort=False,
+                marker=dict(
+                    colors=["#42d4a7", "#fb7185", "#65758b"],
+                    line=dict(color="#101c2b", width=4),
+                ),
+                textinfo="none",
+                hovertemplate="%{label}: %{value} stocks (%{percent})<extra></extra>",
+            ))
+            breadth.update_layout(
+                title=dict(text="Estimate breadth", font=dict(size=17, color="#e7f1f8"), x=0.05),
+                height=430,
+                template="plotly_dark",
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
+                font=dict(family="Inter, Segoe UI, sans-serif", color="#aebfd0", size=12),
+                margin=dict(l=12, r=12, t=48, b=12),
+                legend=dict(orientation="h", y=-0.02, x=0.5, xanchor="center"),
+                annotations=[dict(
+                    text=f"<b>{advances}</b><br><span style='font-size:11px'>higher</span>",
+                    x=0.5,
+                    y=0.5,
+                    showarrow=False,
+                    font=dict(size=21, color="#edf4fb"),
+                )],
+            )
+            movers_column, breadth_column = st.columns([1.55, 1])
+            with movers_column:
+                st.plotly_chart(movers, width="stretch", key="overview_movers")
+            with breadth_column:
+                st.plotly_chart(breadth, width="stretch", key="overview_breadth")
+            tone = "positive" if advances > declines else "negative" if declines > advances else "mixed"
+            st.markdown(
+                f'<div class="signal-note">Estimate breadth is <strong>{tone}</strong>: '
+                f'{advances} higher, {declines} lower and {unchanged} unchanged estimates. '
+                "This summarizes model output; it is not a market prediction.</div>",
+                unsafe_allow_html=True,
+            )
+
+        with explorer_tab:
+            st.markdown(
+                """
+                <div class="workspace-heading">
+                  <div><h3>Stock explorer</h3>
+                  <p>Inspect price action, volume and common technical indicators for one constituent.</p></div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            company_to_ticker = dict(zip(ready["Company"], ready["Ticker"]))
+            selected_company = st.selectbox(
+                "Select a constituent",
+                ready["Company"].drop_duplicates().tolist(),
+                format_func=lambda company: f"{company}  ·  {company_to_ticker[company]}",
+                key="nifty50_explorer_company",
+            )
+            selected = ready[ready["Company"] == selected_company].iloc[0]
+            selected_ticker = str(selected["Ticker"])
+            actual_close = float(selected["Latest close (₹)"])
+            next_close = float(selected["Next close estimate (₹)"])
+            estimate_change = float(selected["Estimated change (%)"])
+            date_columns = st.columns(4)
+            date_columns[0].metric(
+                f"Actual close · {pd.Timestamp(selected['Price date']).strftime('%d %b')}",
+                f"₹{actual_close:,.2f}",
+            )
+            date_columns[1].metric("Daily move", f"{float(selected['Daily change (%)']):+.2f}%")
+            date_columns[2].metric(
+                f"Next close · {pd.Timestamp(selected['Prediction date']).strftime('%d %b')}",
+                f"₹{next_close:,.2f}",
+            )
+            date_columns[3].metric(
+                "Model estimate",
+                f"{estimate_change:+.2f}%",
+                delta=f"{next_close - actual_close:+,.2f} ₹",
+            )
+
+            histories = st.session_state.get("nifty50_histories", {})
+            history_start = st.session_state.get("nifty50_history_start")
+            if history_start != str(start):
+                histories = {}
+            if selected_ticker not in histories and st.button(
+                "Load price chart history",
+                type="primary",
+                key="nifty50_load_selected_history",
+            ):
+                try:
+                    with st.spinner(f"Loading daily history for {selected_ticker}..."):
+                        loaded, history_errors = cached_nifty50_histories(
+                            (selected_ticker,), start=str(start)
+                        )
+                    if selected_ticker not in loaded:
+                        raise RuntimeError(
+                            history_errors.get(selected_ticker, "No price history was returned.")
+                        )
+                    histories = dict(histories)
+                    histories[selected_ticker] = loaded[selected_ticker]
+                    st.session_state["nifty50_histories"] = histories
+                    st.session_state["nifty50_history_start"] = str(start)
+                except Exception as err:
+                    st.error(f"Could not load chart history: {err}")
+            history = histories.get(selected_ticker)
+            if history is None:
+                st.info(
+                    "Load the selected stock's daily OHLCV history to display its candlestick chart, "
+                    "moving averages, volume and technical indicators."
+                )
+            else:
+                history = history.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+                close = pd.to_numeric(history["Close"], errors="coerce").dropna()
+                history = history.loc[close.index]
+                close = close.tail(260)
+                visible_history = history.loc[close.index].tail(100)
+                sma20 = close.rolling(20).mean()
+                sma50 = close.rolling(50).mean()
+                daily_returns = close.diff()
+                average_gain = daily_returns.clip(lower=0).rolling(14).mean().iloc[-1]
+                average_loss = (-daily_returns.clip(upper=0)).rolling(14).mean().iloc[-1]
+                if pd.isna(average_gain) or pd.isna(average_loss):
+                    rsi_value = None
+                elif average_loss == 0:
+                    rsi_value = 100.0 if average_gain > 0 else 50.0
+                else:
+                    relative_strength = average_gain / average_loss
+                    rsi_value = 100 - 100 / (1 + relative_strength)
+                technicals = st.columns(4)
+                technicals[0].metric("RSI · 14 day", "—" if rsi_value is None else f"{rsi_value:.1f}")
+                technicals[1].metric(
+                    "20-day average",
+                    "—" if pd.isna(sma20.iloc[-1]) else f"₹{sma20.iloc[-1]:,.2f}",
+                )
+                technicals[2].metric(
+                    "50-day average",
+                    "—" if pd.isna(sma50.iloc[-1]) else f"₹{sma50.iloc[-1]:,.2f}",
+                )
+                technicals[3].metric("52-week high", f"₹{close.tail(252).max():,.2f}")
+
+                figure = make_subplots(
+                    rows=2,
+                    cols=1,
+                    shared_xaxes=True,
+                    vertical_spacing=0.035,
+                    row_heights=[0.76, 0.24],
+                )
+                figure.add_trace(go.Candlestick(
+                    x=visible_history.index,
+                    open=visible_history["Open"],
+                    high=visible_history["High"],
+                    low=visible_history["Low"],
+                    close=visible_history["Close"],
+                    name="Daily price",
+                    increasing_line_color="#42d4a7",
+                    decreasing_line_color="#fb7185",
+                ), row=1, col=1)
+                figure.add_trace(go.Scatter(
+                    x=sma20.loc[visible_history.index].index,
+                    y=sma20.loc[visible_history.index],
+                    name="20-day average",
+                    mode="lines",
+                    line=dict(color="#58a6ff", width=1.5),
+                ), row=1, col=1)
+                figure.add_trace(go.Scatter(
+                    x=sma50.loc[visible_history.index].index,
+                    y=sma50.loc[visible_history.index],
+                    name="50-day average",
+                    mode="lines",
+                    line=dict(color="#f4b860", width=1.5),
+                ), row=1, col=1)
+                prediction_date = pd.Timestamp(selected["Prediction date"])
+                figure.add_trace(go.Scatter(
+                    x=[prediction_date],
+                    y=[next_close],
+                    name="Model estimate",
+                    mode="markers+text",
+                    text=["ESTIMATE"],
+                    textposition="top center",
+                    marker=dict(
+                        color="#42d4a7" if estimate_change >= 0 else "#fb7185",
+                        size=11,
+                        symbol="diamond",
+                    ),
+                    hovertemplate="Estimate · %{x|%d %b}<br>₹%{y:,.2f}<extra></extra>",
+                ), row=1, col=1)
+                volume_colors = [
+                    "#42d4a7" if close_value >= open_value else "#fb7185"
+                    for open_value, close_value in zip(
+                        visible_history["Open"], visible_history["Close"]
+                    )
+                ]
+                figure.add_trace(go.Bar(
+                    x=visible_history.index,
+                    y=visible_history["Volume"],
+                    marker_color=volume_colors,
+                    opacity=0.7,
+                    name="Volume",
+                    hovertemplate="%{x|%d %b}<br>Volume: %{y:,.0f}<extra></extra>",
+                ), row=2, col=1)
+                figure.update_layout(
+                    height=650,
+                    template="plotly_dark",
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    font=dict(family="Inter, Segoe UI, sans-serif", color="#aebfd0", size=12),
+                    margin=dict(l=16, r=18, t=24, b=12),
+                    hovermode="x unified",
+                    xaxis_rangeslider_visible=False,
+                    legend=dict(orientation="h", y=1.03, x=0.02),
+                )
+                figure.update_yaxes(title_text="Price (₹)", gridcolor="rgba(148, 173, 197, 0.12)", row=1, col=1)
+                figure.update_yaxes(title_text="Volume", gridcolor="rgba(148, 173, 197, 0.08)", row=2, col=1)
+                figure.update_xaxes(showgrid=False, row=1, col=1)
+                figure.update_xaxes(showgrid=False, row=2, col=1)
+                st.plotly_chart(figure, width="stretch", key="explorer_candlestick")
+                st.caption(
+                    "Technical indicators are descriptive historical calculations, not a buy/sell signal. "
+                    "The model estimate is shown separately from observed prices."
+                )
+
+        with screener_tab:
+            st.markdown(
+                """
+                <div class="workspace-heading">
+                  <div><h3>Constituent screener</h3>
+                  <p>Search, filter and rank the latest estimate for every available stock.</p></div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            filter_columns = st.columns([1.35, 1, 1])
+            with filter_columns[0]:
+                stock_query = st.text_input(
+                    "Company or ticker",
+                    placeholder="Search NIFTY 50",
+                    key="nifty50_stock_search",
+                ).strip()
+            with filter_columns[1]:
+                direction_filter = st.selectbox(
+                    "Estimate direction",
+                    ["All stocks", "Positive estimates", "Negative estimates", "Unavailable"],
+                    key="nifty50_direction_filter",
+                )
+            with filter_columns[2]:
+                sort_order = st.selectbox(
+                    "Rank by",
+                    ["Largest moves", "Highest estimates", "Lowest estimates", "Company A–Z"],
+                    key="nifty50_sort_order",
+                )
+            display_results = results.copy()
+            if stock_query:
+                company_match = display_results["Company"].fillna("").astype(str).str.contains(
+                    stock_query, case=False, regex=False
+                )
+                ticker_match = display_results["Ticker"].fillna("").astype(str).str.contains(
+                    stock_query, case=False, regex=False
+                )
+                display_results = display_results[company_match | ticker_match]
+            if direction_filter == "Positive estimates":
+                display_results = display_results[
+                    (display_results["Status"] == "Ready")
+                    & (display_results["Estimated change (%)"] > 0)
+                ]
+            elif direction_filter == "Negative estimates":
+                display_results = display_results[
+                    (display_results["Status"] == "Ready")
+                    & (display_results["Estimated change (%)"] < 0)
+                ]
+            elif direction_filter == "Unavailable":
+                display_results = display_results[display_results["Status"] != "Ready"]
+            if sort_order == "Largest moves":
+                display_results = display_results.assign(
+                    _sort_value=display_results["Estimated change (%)"].abs()
+                ).sort_values("_sort_value", ascending=False, na_position="last").drop(
+                    columns="_sort_value"
+                )
+            elif sort_order == "Highest estimates":
+                display_results = display_results.sort_values(
+                    "Estimated change (%)", ascending=False, na_position="last"
+                )
+            elif sort_order == "Lowest estimates":
+                display_results = display_results.sort_values(
+                    "Estimated change (%)", ascending=True, na_position="last"
+                )
+            else:
+                display_results = display_results.sort_values("Company")
+
+            st.caption(f"Showing {len(display_results)} of {len(results)} constituents.")
+            if display_results.empty:
+                st.info("No constituents match these filters. Adjust the search or direction.")
+            else:
+                display_table = display_results.copy()
+                number_columns = [
+                    "Latest close (₹)",
+                    "Daily change (%)",
+                    "Next close estimate (₹)",
+                    "Estimated change (%)",
+                ]
+                display_table[number_columns] = display_table[number_columns].round(2)
+                screener_event = st.dataframe(
+                    display_table,
+                    width="stretch",
+                    hide_index=True,
+                    height=640,
+                    row_height=42,
+                    on_select="rerun",
+                    selection_mode="single-row",
+                    key="nifty50_screener_table",
+                    column_config={
+                        "Latest close (₹)": st.column_config.NumberColumn(
+                            "Actual close", format="₹%.2f"
+                        ),
+                        "Daily change (%)": st.column_config.NumberColumn(
+                            "Day move", format="%+.2f%%"
+                        ),
+                        "Next close estimate (₹)": st.column_config.NumberColumn(
+                            "Next close estimate", format="₹%.2f"
+                        ),
+                        "Estimated change (%)": st.column_config.NumberColumn(
+                            "Model move", format="%+.2f%%"
+                        ),
+                        "Model direction": st.column_config.TextColumn("Signal"),
+                        "Status": st.column_config.TextColumn("Data status"),
+                    },
+                )
+                selected_rows = screener_event.selection.rows
+                if selected_rows:
+                    selected_screener_stock = display_results.iloc[selected_rows[0]]
+                    st.markdown(
+                        f"#### {selected_screener_stock['Company']} · {selected_screener_stock['Ticker']}"
+                    )
+                    render_nifty_stock_detail(
+                        selected_screener_stock, start, "screener"
+                    )
+                export_columns = st.columns(2)
+                with export_columns[0]:
+                    st.download_button(
+                        "Download filtered results",
+                        display_results.to_csv(index=False).encode("utf-8"),
+                        "nifty50_filtered_predictions.csv",
+                        "text/csv",
+                        use_container_width=True,
+                    )
+                with export_columns[1]:
+                    st.download_button(
+                        "Download all 50 results",
+                        results.to_csv(index=False).encode("utf-8"),
+                        "nifty50_predictions.csv",
+                        "text/csv",
+                        use_container_width=True,
+                    )
+            failed_count = int((display_results["Status"] != "Ready").sum())
+            if failed_count:
+                st.warning(
+                    f"{failed_count} matching constituent(s) could not be estimated."
+                )
+
+        with watchlist_tab:
+            st.markdown(
+                """
+                <div class="workspace-heading">
+                  <div><h3>Your watchlist</h3>
+                  <p>Keep a focused group of constituents for this browser session.</p></div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            watchlist = st.multiselect(
+                "Add or remove constituents",
+                sorted(ready["Company"].drop_duplicates().tolist()),
+                key="nifty50_watchlist",
+                placeholder="Choose companies to add",
+            )
+            if watchlist:
+                watchlist_results = ready[ready["Company"].isin(watchlist)].copy()
+                watchlist_changes = watchlist_results["Estimated change (%)"].astype(float)
+                watchlist_metrics = st.columns(3)
+                watchlist_metrics[0].metric("Tracked stocks", f"{len(watchlist_results)}")
+                watchlist_metrics[1].metric(
+                    "Higher estimates", f"{int((watchlist_changes > 0).sum())}"
+                )
+                watchlist_metrics[2].metric(
+                    "Average model move", f"{watchlist_changes.mean():+.2f}%"
+                )
+                st.dataframe(
+                    watchlist_results.round(2),
+                    width="stretch",
+                    hide_index=True,
+                    height=min(540, 90 + 44 * len(watchlist_results)),
+                )
+                st.download_button(
+                    f"Download watchlist ({len(watchlist_results)} stocks)",
+                    watchlist_results.to_csv(index=False).encode("utf-8"),
+                    "nifty50_watchlist.csv",
+                    "text/csv",
+                )
+            else:
+                st.info("Your watchlist is empty. Add constituents above to create a focused view.")
+
+        st.caption(
+            "NIFTY 50 membership can change at official NSE Indices rebalances. "
+            "The maintained constituent list is shown above."
         )
     st.stop()
 
