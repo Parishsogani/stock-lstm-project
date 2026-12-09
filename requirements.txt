@@ -8,3 +8,5 @@ streamlit
 plotly
 joblib
 pytest
+torch
+transformers>=4.40,<5

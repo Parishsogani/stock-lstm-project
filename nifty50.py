@@ -101,3 +101,57 @@ def estimate_stock(company, ticker, raw_prices, window=60):
         "Model direction": direction,
         "Status": "Ready",
     }
+
+
+def should_refresh_nifty50_daily(last_run_at, now=None):
+    """Refresh saved NIFTY results once after 17:00 India time each day."""
+    timezone = "Asia/Kolkata"
+    current_time = pd.Timestamp.now(tz=timezone) if now is None else pd.Timestamp(now)
+    if current_time.tzinfo is None:
+        current_time = current_time.tz_localize(timezone)
+    else:
+        current_time = current_time.tz_convert(timezone)
+
+    refresh_after = current_time.normalize() + pd.Timedelta(hours=17)
+    if current_time < refresh_after:
+        return False
+    if last_run_at is None:
+        return True
+
+    last_run = pd.Timestamp(last_run_at)
+    if last_run.tzinfo is None:
+        last_run = last_run.tz_localize(timezone)
+    else:
+        last_run = last_run.tz_convert(timezone)
+    return last_run < refresh_after
+
+
+def build_stock_comparison(histories, tickers, period_sessions):
+    """Build shared-date closes, normalized returns, and summary metrics."""
+    close_series = {}
+    for ticker in tickers:
+        history = histories.get(ticker)
+        if history is None or "Close" not in history:
+            raise ValueError(f"No closing-price history is available for {ticker}.")
+        closes = pd.to_numeric(history["Close"], errors="coerce").dropna()
+        if closes.empty:
+            raise ValueError(f"No valid closing prices are available for {ticker}.")
+        close_series[ticker] = closes
+
+    prices = pd.concat(close_series, axis=1, join="inner").dropna()
+    if len(prices) < 2:
+        raise ValueError("Selected stocks do not have enough shared trading dates to compare.")
+    prices = prices.tail(max(2, int(period_sessions) + 1))
+    performance = prices.div(prices.iloc[0]).sub(1).mul(100)
+    summary = pd.DataFrame({
+        "Ticker": prices.columns,
+        "Start date": [prices.index[0].date().isoformat()] * len(prices.columns),
+        "Latest date": [prices.index[-1].date().isoformat()] * len(prices.columns),
+        "Start close (₹)": prices.iloc[0].to_numpy(),
+        "Latest close (₹)": prices.iloc[-1].to_numpy(),
+        "Period return (%)": performance.iloc[-1].to_numpy(),
+        "Daily change (%)": (
+            prices.iloc[-1].div(prices.iloc[-2]).sub(1).mul(100).to_numpy()
+        ),
+    })
+    return performance, summary

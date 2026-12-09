@@ -82,6 +82,13 @@ def run(ticker="RELIANCE.NS", start="2012-01-01", window=60, epochs=100,
 
         lstm.save(f"{model_dir}/{name}_lstm.keras")
         plot_loss(history, f"{out_dir}/{name}_loss.png", name)
+        if history is not None and {"loss", "val_loss"}.issubset(history.history):
+            loss_data = pd.DataFrame({
+                "epoch": np.arange(1, len(history.history["loss"]) + 1),
+                "loss": history.history["loss"],
+                "val_loss": history.history["val_loss"],
+            })
+            loss_data.to_csv(f"{out_dir}/{name}_loss.csv", index=False)
         plot_errors(ds.actual_test, preds["Stacked LSTM"], f"{out_dir}/{name}_errors.png", name)
 
     for k, p in preds.items():

@@ -1,5 +1,6 @@
 """Download and cache historical OHLCV data."""
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 import shutil
 import tempfile
@@ -8,6 +9,9 @@ import time
 import pandas as pd
 
 COLUMNS = ["Open", "High", "Low", "Close", "Volume"]
+CACHE_TTL_SECONDS = 6 * 60 * 60
+RECENT_REFRESH_PERIOD = "5d"
+YAHOO_TIMEOUT_SECONDS = 10
 
 
 @contextmanager
@@ -64,7 +68,7 @@ def load_stock_data(ticker, start="2012-01-01", end=None, cache_dir="data"):
         with _yahoo_session() as session:
             df = yf.download(
                 ticker, start=start, end=end, auto_adjust=False,
-                progress=False, session=session,
+                progress=False, session=session, timeout=YAHOO_TIMEOUT_SECONDS,
             )
         if df.empty:
             raise ValueError(f"No data returned for ticker '{ticker}'.")
@@ -92,7 +96,8 @@ def load_latest_stock_data(ticker):
 
     with _yahoo_session() as session:
         df = yf.download(
-            ticker, period="5d", auto_adjust=False, progress=False, session=session,
+            ticker, period="5d", auto_adjust=False, progress=False,
+            session=session, timeout=YAHOO_TIMEOUT_SECONDS,
         )
     if df.empty:
         raise RuntimeError(
@@ -102,75 +107,160 @@ def load_latest_stock_data(ticker):
     return _normalize_stock_data(df)
 
 
+def _extract_batch_history(batch, ticker, batch_tickers):
+    if batch.empty:
+        raise ValueError("Yahoo Finance returned no grouped data.")
+    if isinstance(batch.columns, pd.MultiIndex):
+        history = None
+        for level in range(batch.columns.nlevels):
+            if ticker in batch.columns.get_level_values(level):
+                history = batch.xs(ticker, axis=1, level=level, drop_level=True)
+                break
+        if history is None:
+            raise ValueError("Ticker was not present in the grouped response.")
+    elif len(batch_tickers) == 1:
+        history = batch
+    else:
+        raise ValueError("Yahoo Finance returned an unexpected column layout.")
+    return _normalize_stock_data(history.copy())
+
+
+def _download_batch(tickers, start=None, period=None):
+    import yfinance as yf
+
+    with _yahoo_session() as session:
+        return yf.download(
+            tickers,
+            start=start,
+            period=period,
+            auto_adjust=False,
+            progress=False,
+            group_by="ticker",
+            session=session,
+            timeout=YAHOO_TIMEOUT_SECONDS,
+        )
+
+
 def load_stock_universe(tickers, start="2018-01-01", cache_dir="data", force_refresh=False):
-    """Download multiple Yahoo histories together; retry missing symbols individually."""
+    """Load cached histories and refresh only recent bars for existing symbols."""
     tickers = list(dict.fromkeys(tickers))
     os.makedirs(cache_dir, exist_ok=True)
     prices = {}
     errors = {}
+    incomplete_cache = set()
     requested_start = pd.Timestamp(start)
-    if not force_refresh:
-        for ticker in tickers:
-            path = os.path.join(cache_dir, f"{ticker}.csv")
-            if not os.path.isfile(path) or time.time() - os.path.getmtime(path) > 6 * 60 * 60:
-                continue
+    refresh_recent = []
+    fetch_full = []
+    now = time.time()
+    for ticker in tickers:
+        path = os.path.join(cache_dir, f"{ticker}.csv")
+        cached = None
+        if os.path.isfile(path):
             try:
                 cached = _normalize_stock_data(
                     pd.read_csv(path, index_col=0, parse_dates=True)
                 )
-                if cached.index.min() > requested_start:
-                    continue
-                cached = cached.loc[cached.index >= requested_start]
-                if not cached.empty:
-                    prices[ticker] = cached
-            except Exception:
-                continue
-    pending = [ticker for ticker in tickers if ticker not in prices]
-    if not pending:
+            except (OSError, ValueError, pd.errors.ParserError):
+                cached = None
+
+        if cached is None:
+            fetch_full.append(ticker)
+            continue
+
+        cached = cached.loc[cached.index >= requested_start]
+        if cached.empty:
+            fetch_full.append(ticker)
+            continue
+        prices[ticker] = cached
+
+        needs_backfill = cached.index.min() > requested_start + pd.Timedelta(days=7)
+        is_stale = now - os.path.getmtime(path) >= CACHE_TTL_SECONDS
+        if needs_backfill:
+            incomplete_cache.add(ticker)
+            fetch_full.append(ticker)
+        elif force_refresh or is_stale:
+            refresh_recent.append(ticker)
+
+    if not refresh_recent and not fetch_full:
         return prices, errors
 
-    batch = pd.DataFrame()
-    try:
-        import yfinance as yf
-
-        with _yahoo_session() as session:
-            batch = yf.download(
-                pending,
-                start=start,
-                auto_adjust=False,
-                progress=False,
-                group_by="ticker",
-                session=session,
-            )
-    except Exception as err:
-        batch_error = str(err)
-    else:
-        batch_error = "Yahoo Finance returned no grouped data."
-
-    for ticker in pending:
+    for batch_tickers, period, batch_start in (
+        (refresh_recent, RECENT_REFRESH_PERIOD, None),
+        (fetch_full, None, start),
+    ):
+        if not batch_tickers:
+            continue
         try:
-            if batch.empty:
-                raise ValueError(batch_error)
-            if isinstance(batch.columns, pd.MultiIndex):
-                history = None
-                for level in range(batch.columns.nlevels):
-                    if ticker in batch.columns.get_level_values(level):
-                        history = batch.xs(ticker, axis=1, level=level, drop_level=True)
-                        break
-                if history is None:
-                    raise ValueError("Ticker was not present in the grouped response.")
-            elif len(pending) == 1:
-                history = batch
-            else:
-                raise ValueError("Yahoo Finance returned an unexpected column layout.")
-            history = _normalize_stock_data(history.copy())
-            history.to_csv(os.path.join(cache_dir, f"{ticker}.csv"))
-            prices[ticker] = history
-        except Exception as batch_err:
+            batch = _download_batch(
+                batch_tickers,
+                start=batch_start,
+                period=period,
+            )
+        except Exception as err:
+            batch = pd.DataFrame()
+            batch_error = str(err)
+        else:
+            batch_error = "Yahoo Finance returned no grouped data."
+
+        failed_without_cache = []
+        for ticker in batch_tickers:
             try:
-                prices[ticker] = load_stock_data(ticker, start=start, cache_dir=cache_dir)
-            except Exception as individual_err:
-                errors[ticker] = f"{batch_err} Individual retry failed: {individual_err}"
+                history = _extract_batch_history(batch, ticker, batch_tickers)
+                history = history.loc[history.index >= requested_start]
+                if history.empty:
+                    raise ValueError("No prices were returned in the requested date range.")
+                if ticker in prices:
+                    history = pd.concat([prices[ticker], history])
+                    history = history.loc[~history.index.duplicated(keep="last")].sort_index()
+                history.to_csv(os.path.join(cache_dir, f"{ticker}.csv"))
+                prices[ticker] = history
+            except Exception as batch_err:
+                detail = str(batch_err) if not batch.empty else batch_error
+                if ticker not in prices or ticker in incomplete_cache:
+                    errors[ticker] = detail
+                    failed_without_cache.append(ticker)
+                    if ticker in incomplete_cache:
+                        prices.pop(ticker, None)
+                else:
+                    errors[ticker] = (
+                        f"Recent refresh failed; showing cached prices through "
+                        f"{prices[ticker].index[-1].date()}: {detail}"
+                    )
+
+        if failed_without_cache:
+            with ThreadPoolExecutor(max_workers=5) as executor:
+                futures = {
+                    executor.submit(
+                        load_stock_data, ticker, start, None, cache_dir
+                    ): ticker
+                    for ticker in failed_without_cache
+                }
+                for future in as_completed(futures):
+                    ticker = futures[future]
+                    try:
+                        history = future.result()
+                        if history.empty or history.index.min() > requested_start + pd.Timedelta(days=7):
+                            first_date = (
+                                history.index.min().date()
+                                if not history.empty
+                                else "unavailable"
+                            )
+                            prices.pop(ticker, None)
+                            errors[ticker] = (
+                                f"{errors[ticker]} Individual retry returned incomplete "
+                                f"history starting {first_date}; requested from "
+                                f"{requested_start.date()}."
+                            )
+                            continue
+                        prices[ticker] = history.loc[history.index >= requested_start]
+                        errors.pop(ticker, None)
+                    except Exception as err:
+                        errors[ticker] = (
+                            f"{errors[ticker]} Individual retry failed: {err}"
+                        )
+
+    for ticker, history in list(prices.items()):
+        prices[ticker] = history.loc[history.index >= requested_start]
     return prices, errors
 
 

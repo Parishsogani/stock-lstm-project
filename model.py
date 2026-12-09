@@ -1,6 +1,7 @@
 """Model definitions: stacked LSTM, Simple RNN and a Linear Regression baseline."""
 import numpy as np
 from sklearn.linear_model import LinearRegression
+from scipy.linalg import lstsq
 
 
 def _keras():
@@ -59,9 +60,27 @@ def fit_model(model, ds, epochs=100, batch_size=32, verbose=1):
 
 
 def fit_linear_regression(ds):
-    """Baseline: Linear Regression on the flattened window."""
+    """Fit the same centered OLS baseline with a faster pivoted-QR solver."""
     lr = LinearRegression()
-    lr.fit(ds.X_train.reshape(len(ds.X_train), -1), ds.y_train)
+    X = np.asarray(ds.X_train.reshape(len(ds.X_train), -1), dtype=np.float64)
+    y = np.asarray(ds.y_train, dtype=np.float64)
+    x_offset = np.average(X, axis=0)
+    y_offset = np.average(y, axis=0)
+    centered_X = X - x_offset
+    centered_y = y - y_offset
+    cond = max(centered_X.shape) * np.finfo(centered_X.dtype).eps
+    coefficients, _, rank, singular_values = lstsq(
+        centered_X,
+        centered_y,
+        cond=cond,
+        lapack_driver="gelsy",
+        check_finite=False,
+    )
+    lr.coef_ = coefficients
+    lr.intercept_ = float(y_offset - x_offset @ coefficients)
+    lr.n_features_in_ = X.shape[1]
+    lr.rank_ = rank
+    lr.singular_ = singular_values
     return lr
 
 
