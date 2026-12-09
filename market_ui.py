@@ -39,7 +39,7 @@ def apply_premium_theme():
             --line: rgba(57, 76, 105, 0.09);
             --shadow: 0 12px 32px rgba(48, 67, 102, 0.07);
         }
-        html, body, [class*="st-"], [data-testid="stAppViewContainer"] {
+        html, body, [data-testid="stAppViewContainer"] {
             font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         }
         [data-testid="stAppViewContainer"] {
