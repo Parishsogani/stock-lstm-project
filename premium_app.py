@@ -10,6 +10,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
+from threadpoolctl import threadpool_limits
 
 import train
 from data_loader import load_stock_universe
@@ -396,7 +397,9 @@ def _save_snapshot(start, window, histories, errors):
 
     pending = {}
     completed = 0
-    with ThreadPoolExecutor(max_workers=min(8, len(NIFTY50_STOCKS))) as executor:
+    with threadpool_limits(limits=1), ThreadPoolExecutor(
+        max_workers=min(3, len(NIFTY50_STOCKS))
+    ) as executor:
         for index, (company, ticker) in enumerate(NIFTY50_STOCKS):
             history = histories.get(ticker)
             if history is None:
