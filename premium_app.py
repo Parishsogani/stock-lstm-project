@@ -355,57 +355,68 @@ def _enrich_results(results, histories=None):
 
 
 def _save_snapshot(start, window, histories, errors):
-    rows = []
+    rows = [None] * len(NIFTY50_STOCKS)
     progress = st.progress(0, text="Preparing the NIFTY 50 snapshot...")
-    for index, (company, ticker) in enumerate(NIFTY50_STOCKS):
-        history = histories.get(ticker)
-        if history is None:
-            rows.append({
-                "Company": company,
-                "Ticker": ticker,
-                "Sector": SECTOR_BY_TICKER.get(ticker, "Other"),
-                "Price date": "",
-                "Prediction date": "",
-                "Latest close (₹)": np.nan,
-                "Daily change (%)": np.nan,
-                "Latest volume": np.nan,
-                "Next close estimate (₹)": np.nan,
-                "Estimated change (%)": np.nan,
-                "Model direction": "—",
-                "Refresh status": errors.get(ticker, "Price history unavailable"),
-                "Status": errors.get(ticker, "Price history unavailable"),
-            })
-        else:
-            try:
-                row = estimate_stock(company, ticker, history, window=window)
-                row["Sector"] = SECTOR_BY_TICKER.get(ticker, "Other")
-                row["Latest volume"] = float(history["Volume"].iloc[-1])
-                row["Refresh status"] = errors.get(
-                    ticker, "Available from Yahoo Finance or local cache"
+
+    def unavailable_row(company, ticker, status):
+        return {
+            "Company": company,
+            "Ticker": ticker,
+            "Sector": SECTOR_BY_TICKER.get(ticker, "Other"),
+            "Price date": "",
+            "Prediction date": "",
+            "Latest close (₹)": np.nan,
+            "Daily change (%)": np.nan,
+            "Latest volume": np.nan,
+            "Next close estimate (₹)": np.nan,
+            "Estimated change (%)": np.nan,
+            "Model direction": "—",
+            "Refresh status": status,
+            "Status": status,
+        }
+
+    def calculate_row(company, ticker, history):
+        try:
+            row = estimate_stock(company, ticker, history, window=window)
+            row["Sector"] = SECTOR_BY_TICKER.get(ticker, "Other")
+            row["Latest volume"] = float(history["Volume"].iloc[-1])
+            row["Refresh status"] = errors.get(
+                ticker, "Available from Yahoo Finance or local cache"
+            )
+        except Exception as err:
+            row = unavailable_row(
+                company,
+                ticker,
+                f"Analysis unavailable: {err}",
+            )
+            row["Refresh status"] = errors.get(
+                ticker, "Available from Yahoo Finance or local cache"
+            )
+        return row
+
+    pending = {}
+    completed = 0
+    with ThreadPoolExecutor(max_workers=min(8, len(NIFTY50_STOCKS))) as executor:
+        for index, (company, ticker) in enumerate(NIFTY50_STOCKS):
+            history = histories.get(ticker)
+            if history is None:
+                rows[index] = unavailable_row(
+                    company,
+                    ticker,
+                    errors.get(ticker, "Price history unavailable"),
                 )
-                rows.append(row)
-            except Exception as err:
-                rows.append({
-                    "Company": company,
-                    "Ticker": ticker,
-                    "Sector": SECTOR_BY_TICKER.get(ticker, "Other"),
-                    "Price date": "",
-                    "Prediction date": "",
-                    "Latest close (₹)": np.nan,
-                    "Daily change (%)": np.nan,
-                    "Latest volume": np.nan,
-                    "Next close estimate (₹)": np.nan,
-                    "Estimated change (%)": np.nan,
-                    "Model direction": "—",
-                    "Refresh status": errors.get(
-                        ticker, "Available from Yahoo Finance or local cache"
-                    ),
-                    "Status": f"Analysis unavailable: {err}",
-                })
-        progress.progress(
-            (index + 1) / len(NIFTY50_STOCKS),
-            text=f"Analyzed {index + 1} of {len(NIFTY50_STOCKS)} constituents",
-        )
+                completed += 1
+                continue
+            pending[executor.submit(calculate_row, company, ticker, history)] = index
+
+        for future in as_completed(pending):
+            rows[pending[future]] = future.result()
+            completed += 1
+            progress.progress(
+                completed / len(NIFTY50_STOCKS),
+                text=f"Analyzed {completed} of {len(NIFTY50_STOCKS)} constituents",
+            )
+
     progress.empty()
     results = pd.DataFrame(rows)
     os.makedirs("outputs", exist_ok=True)
