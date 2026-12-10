@@ -44,8 +44,6 @@ NAVIGATION = [
     "AI Recommendations",
     "Stock Comparison",
     "Watchlist",
-    "Gainers & Losers",
-    "Sector Analysis",
     "Model Performance",
     "AI Assistant",
     "Settings",
@@ -90,16 +88,6 @@ PAGE_COPY = {
         "SAVED RESEARCH",
         "Your watchlist",
         "Keep a focused list of NIFTY 50 constituents and export their latest observed data.",
-    ),
-    "Gainers & Losers": (
-        "DAILY MOVERS",
-        "Gainers & losers",
-        "Rank constituents by their latest observed daily close-to-close move and inspect available volume.",
-    ),
-    "Sector Analysis": (
-        "CONSTITUENT GROUPS",
-        "Sector analysis",
-        "Compare broad sector groupings using constituent daily moves and model baseline estimates.",
     ),
     "Model Performance": (
         "VALIDATION RESULTS",
@@ -828,7 +816,7 @@ def _render_dashboard(results, start):
         f"Daily close snapshot · latest price date represented: {latest_date or 'unavailable'} · "
         "NIFTY breadth is calculated from available constituents, not an official index quote."
     )
-    left, right = st.columns([1.5, 1])
+    left = st.container()
     with left:
         render_section_label("Constituent performance")
         current_histories = st.session_state.get("nifty50_histories", {})
@@ -879,36 +867,6 @@ def _render_dashboard(results, start):
                 st.info("Historical price data is unavailable for the constituent chart.")
         else:
             st.info("Load the market histories to display the historical performance chart.")
-    with right:
-        render_section_label("Top gainers")
-        gainers = ready.nlargest(5, "Daily change (%)")[
-            ["Company", "Ticker", "Latest close (₹)", "Daily change (%)"]
-        ]
-        st.dataframe(
-            gainers,
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "Latest close (₹)": st.column_config.NumberColumn(format="₹%.2f"),
-                "Daily change (%)": st.column_config.NumberColumn(format="%+.2f%%"),
-            },
-            height=230,
-        )
-        render_section_label("Top losers")
-        losers = ready.nsmallest(5, "Daily change (%)")[
-            ["Company", "Ticker", "Latest close (₹)", "Daily change (%)"]
-        ]
-        st.dataframe(
-            losers,
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "Latest close (₹)": st.column_config.NumberColumn(format="₹%.2f"),
-                "Daily change (%)": st.column_config.NumberColumn(format="%+.2f%%"),
-            },
-            height=230,
-        )
-
     render_section_label("Recently analyzed")
     recent = st.session_state.get("recently_analyzed", [])
     if recent:
@@ -1924,10 +1882,6 @@ def main():
         _render_comparison(results, start, selected_ticker)
     elif page == "Watchlist":
         _render_watchlist(results)
-    elif page == "Gainers & Losers":
-        _render_movers(results, start)
-    elif page == "Sector Analysis":
-        _render_sectors(results)
     elif page == "Model Performance":
         _render_model_performance(selected_ticker, start, window, epochs)
     elif page == "AI Assistant":

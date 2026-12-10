@@ -9,7 +9,7 @@ python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The app's collapsible sidebar contains the Dashboard, NIFTY 50 Stocks, Stock News, AI Prediction, Technical Analysis, AI Recommendations, Stock Comparison, Watchlist, Gainers & Losers, Sector Analysis, Model Performance, AI Assistant, and Settings workspaces. Search for a constituent in the top bar to focus the stock-specific pages. Use **Run 50-stock scan** on first launch, then **Refresh market data** to update the snapshot. Daily refresh is also checked after 5 PM India time when the app is opened or rerun.
+The app's collapsible sidebar contains the Dashboard, NIFTY 50 Stocks, Stock News, AI Prediction, Technical Analysis, AI Recommendations, Stock Comparison, Watchlist, Model Performance, AI Assistant, and Settings workspaces. Search for a constituent in the top bar to focus the stock-specific pages. Use **Run 50-stock scan** on first launch, then **Refresh market data** to update the snapshot. Daily refresh is also checked after 5 PM India time when the app is opened or rerun.
 
 The Dashboard includes an interactive NIFTY 50 treemap heatmap. Tile color reflects the latest available daily close-to-close move, sector filters narrow the view, and tile area uses Yahoo Finance market capitalization when available. Missing market-cap values use a median-size fallback (equal sizes if no caps are available); stocks without a usable price change remain visible as neutral tiles.
 
@@ -21,7 +21,6 @@ The Dashboard includes an interactive NIFTY 50 treemap heatmap. Tile color refle
 - The NIFTY 50 batch snapshot uses the existing Linear Regression baseline for next-session estimates. These are labeled separately from LSTM output throughout the UI.
 - The AI Prediction page shows 7-, 15-, or 30-trading-day forecasts only when a trained model artifact exists for that specific stock. Use **Train LSTM** to run the existing training pipeline and save the stock model. The model architecture and forecast algorithms are unchanged.
 - Technical Analysis and AI Recommendations report RSI, MACD, 20/50/200-day moving averages, Bollinger Bands, volume, and—only if available—the trained LSTM estimate. BUY/SELL requires at least three votes and a two-vote margin; otherwise the result is HOLD. The indicator-by-indicator rule reasons are shown.
-- Sector Analysis groups constituent daily changes into broad sectors. It reports equal-weight constituent aggregates, not official sector-index prices.
 - The AI Assistant is deliberately local and data-bound. It answers from the selected NIFTY 50 snapshot and existing rule logic; it does not call an external generative service or invent prices.
 - Predictions and technical signals are uncertain, are not personalized investment advice, and do not guarantee returns.
 
