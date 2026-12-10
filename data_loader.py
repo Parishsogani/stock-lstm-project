@@ -12,6 +12,7 @@ COLUMNS = ["Open", "High", "Low", "Close", "Volume"]
 CACHE_TTL_SECONDS = 6 * 60 * 60
 RECENT_REFRESH_PERIOD = "5d"
 YAHOO_TIMEOUT_SECONDS = 10
+DOWNLOAD_BATCH_SIZE = 10
 
 
 @contextmanager
@@ -141,6 +142,25 @@ def _download_batch(tickers, start=None, period=None):
         )
 
 
+def _download_batches(tickers, start=None, period=None):
+    """Download bounded ticker groups concurrently so one large request cannot stall refresh."""
+    groups = [
+        tickers[index:index + DOWNLOAD_BATCH_SIZE]
+        for index in range(0, len(tickers), DOWNLOAD_BATCH_SIZE)
+    ]
+    with ThreadPoolExecutor(max_workers=min(5, len(groups))) as executor:
+        futures = {
+            executor.submit(_download_batch, group, start, period): group
+            for group in groups
+        }
+        for future in as_completed(futures):
+            group = futures[future]
+            try:
+                yield group, future.result(), None
+            except Exception as err:
+                yield group, pd.DataFrame(), str(err)
+
+
 def load_stock_universe(tickers, start="2018-01-01", cache_dir="data", force_refresh=False):
     """Load cached histories and refresh only recent bars for existing symbols."""
     tickers = list(dict.fromkeys(tickers))
@@ -184,80 +204,73 @@ def load_stock_universe(tickers, start="2018-01-01", cache_dir="data", force_ref
     if not refresh_recent and not fetch_full:
         return prices, errors
 
-    for batch_tickers, period, batch_start in (
+    for requested_tickers, period, batch_start in (
         (refresh_recent, RECENT_REFRESH_PERIOD, None),
         (fetch_full, None, start),
     ):
-        if not batch_tickers:
+        if not requested_tickers:
             continue
-        try:
-            batch = _download_batch(
-                batch_tickers,
-                start=batch_start,
-                period=period,
-            )
-        except Exception as err:
-            batch = pd.DataFrame()
-            batch_error = str(err)
-        else:
-            batch_error = "Yahoo Finance returned no grouped data."
-
-        failed_without_cache = []
-        for ticker in batch_tickers:
-            try:
-                history = _extract_batch_history(batch, ticker, batch_tickers)
-                history = history.loc[history.index >= requested_start]
-                if history.empty:
-                    raise ValueError("No prices were returned in the requested date range.")
-                if ticker in prices:
-                    history = pd.concat([prices[ticker], history])
-                    history = history.loc[~history.index.duplicated(keep="last")].sort_index()
-                history.to_csv(os.path.join(cache_dir, f"{ticker}.csv"))
-                prices[ticker] = history
-            except Exception as batch_err:
-                detail = str(batch_err) if not batch.empty else batch_error
-                if ticker not in prices or ticker in incomplete_cache:
-                    errors[ticker] = detail
-                    failed_without_cache.append(ticker)
-                    if ticker in incomplete_cache:
-                        prices.pop(ticker, None)
-                else:
-                    errors[ticker] = (
-                        f"Recent refresh failed; showing cached prices through "
-                        f"{prices[ticker].index[-1].date()}: {detail}"
+        for batch_tickers, batch, batch_error in _download_batches(
+            requested_tickers, start=batch_start, period=period
+        ):
+            failed_without_cache = []
+            for ticker in batch_tickers:
+                try:
+                    history = _extract_batch_history(batch, ticker, batch_tickers)
+                    history = history.loc[history.index >= requested_start]
+                    if history.empty:
+                        raise ValueError("No prices were returned in the requested date range.")
+                    if ticker in prices:
+                        history = pd.concat([prices[ticker], history])
+                        history = history.loc[~history.index.duplicated(keep="last")].sort_index()
+                    history.to_csv(os.path.join(cache_dir, f"{ticker}.csv"))
+                    prices[ticker] = history
+                except Exception as batch_err:
+                    detail = str(batch_err) if not batch.empty else (
+                        batch_error or "Yahoo Finance returned no grouped data."
                     )
-
-        if failed_without_cache:
-            with ThreadPoolExecutor(max_workers=5) as executor:
-                futures = {
-                    executor.submit(
-                        load_stock_data, ticker, start, None, cache_dir
-                    ): ticker
-                    for ticker in failed_without_cache
-                }
-                for future in as_completed(futures):
-                    ticker = futures[future]
-                    try:
-                        history = future.result()
-                        if history.empty or history.index.min() > requested_start + pd.Timedelta(days=7):
-                            first_date = (
-                                history.index.min().date()
-                                if not history.empty
-                                else "unavailable"
-                            )
+                    if ticker not in prices or ticker in incomplete_cache:
+                        errors[ticker] = detail
+                        failed_without_cache.append(ticker)
+                        if ticker in incomplete_cache:
                             prices.pop(ticker, None)
-                            errors[ticker] = (
-                                f"{errors[ticker]} Individual retry returned incomplete "
-                                f"history starting {first_date}; requested from "
-                                f"{requested_start.date()}."
-                            )
-                            continue
-                        prices[ticker] = history.loc[history.index >= requested_start]
-                        errors.pop(ticker, None)
-                    except Exception as err:
+                    else:
                         errors[ticker] = (
-                            f"{errors[ticker]} Individual retry failed: {err}"
+                            f"Recent refresh failed; showing cached prices through "
+                            f"{prices[ticker].index[-1].date()}: {detail}"
                         )
+
+            if failed_without_cache:
+                with ThreadPoolExecutor(max_workers=5) as executor:
+                    futures = {
+                        executor.submit(
+                            load_stock_data, ticker, start, None, cache_dir
+                        ): ticker
+                        for ticker in failed_without_cache
+                    }
+                    for future in as_completed(futures):
+                        ticker = futures[future]
+                        try:
+                            history = future.result()
+                            if history.empty or history.index.min() > requested_start + pd.Timedelta(days=7):
+                                first_date = (
+                                    history.index.min().date()
+                                    if not history.empty
+                                    else "unavailable"
+                                )
+                                prices.pop(ticker, None)
+                                errors[ticker] = (
+                                    f"{errors[ticker]} Individual retry returned incomplete "
+                                    f"history starting {first_date}; requested from "
+                                    f"{requested_start.date()}."
+                                )
+                                continue
+                            prices[ticker] = history.loc[history.index >= requested_start]
+                            errors.pop(ticker, None)
+                        except Exception as err:
+                            errors[ticker] = (
+                                f"{errors[ticker]} Individual retry failed: {err}"
+                            )
 
     for ticker, history in list(prices.items()):
         prices[ticker] = history.loc[history.index >= requested_start]
